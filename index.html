@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>우리집 체크리스트</title>
+<meta name="description" content="김태연 님 가족이 함께 쓰는 체크리스트" />
+<meta name="theme-color" content="#FFD9E4" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="체크리스트" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+<link rel="apple-touch-icon" href="./icon-192.png" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-emoji" aria-hidden="true">🧺</span>
+      <div class="brand-text">
+        <h1>우리집 체크리스트</h1>
+        <p class="sync" id="syncStatus">
+          <span class="dot" id="syncDot"></span>
+          <span id="syncText">연결 전</span>
+        </p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btnSettings" type="button" aria-label="설정">⚙️</button>
+      <button class="profile-chip" id="btnProfile" type="button" aria-label="사용자 바꾸기">
+        <span class="profile-emoji" id="profileEmoji">👤</span>
+        <span class="profile-name" id="profileName">누구세요?</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="setup-banner" id="setupBanner" hidden>
+    <div class="setup-banner-head">
+      <span class="setup-emoji" aria-hidden="true">🔗</span>
+      <div>
+        <strong>구글 시트 연동 URL을 넣어주세요</strong>
+        <p>한 번만 넣으면 가족 모두 같은 목록을 봐요.</p>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block" id="btnSetupOpen" type="button">연동 URL 입력하기</button>
+  </section>
+
+  <section class="summary" id="summary" aria-label="오늘의 요약">
+    <div class="summary-card">
+      <span class="summary-num" id="summaryTodo">0</span>
+      <span class="summary-label">남은 할 일</span>
+    </div>
+    <div class="summary-card">
+      <span class="summary-num" id="summaryDone">0</span>
+      <span class="summary-label">오늘 완료</span>
+    </div>
+    <div class="summary-card summary-mine" id="summaryMineCard">
+      <span class="summary-num" id="summaryMine">0</span>
+      <span class="summary-label">내 할 일</span>
+    </div>
+  </section>
+
+  <nav class="filters" aria-label="필터">
+    <div class="segmented" id="statusFilter" role="group" aria-label="완료 상태">
+      <button type="button" data-status="all" class="active">전체 <span class="seg-count" data-count="all">0</span></button>
+      <button type="button" data-status="todo">미완료 <span class="seg-count" data-count="todo">0</span></button>
+      <button type="button" data-status="done">완료 <span class="seg-count" data-count="done">0</span></button>
+    </div>
+    <div class="chip-row" id="assigneeFilter" role="group" aria-label="담당자">
+      <button type="button" class="chip active" data-assignee="all">👨‍👩‍👧‍👦 전체</button>
+      <button type="button" class="chip" data-assignee="연아">👧 연아</button>
+      <button type="button" class="chip" data-assignee="연우">👦 연우</button>
+      <button type="button" class="chip" data-assignee="부모">👩‍❤️‍👨 엄마·아빠</button>
+      <button type="button" class="chip" data-assignee="가족">🏠 가족 모두</button>
+    </div>
+  </nav>
+
+  <main class="list" id="list" aria-live="polite">
+    <div class="loading" id="loading">
+      <span class="loading-dots"><i></i><i></i><i></i></span>
+      <p>목록을 불러오는 중…</p>
+    </div>
+  </main>
+
+  <div class="list-bottom-space"></div>
+
+  <button class="fab" id="fabAdd" type="button" aria-label="할 일 추가">
+    <span aria-hidden="true">＋</span>
+    <span class="fab-label">할 일</span>
+  </button>
+
+  <button class="refresh-chip" id="btnRefresh" type="button" aria-label="새로고침">🔄</button>
+</div>
+
+<!-- ── 사용자 선택 / 전환 ─────────────────────────────────────── -->
+<div class="sheet-backdrop" id="profileModal" hidden>
+  <div class="sheet sheet-auto" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 id="profileTitle" class="sheet-title">누구세요?</h2>
+    <p class="sheet-sub" id="profileSub">본인을 고르면 완료한 사람이 이름으로 기록돼요.</p>
+    <div class="member-grid" id="memberGrid"></div>
+    <button class="btn btn-ghost btn-block" id="profileClose" type="button" hidden>닫기</button>
+  </div>
+</div>
+
+<!-- ── 할 일 추가 / 수정 ─────────────────────────────────────── -->
+<div class="sheet-backdrop" id="formModal" hidden>
+  <form class="sheet" id="itemForm" role="dialog" aria-modal="true" aria-labelledby="formTitle" novalidate>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 class="sheet-title" id="formTitle">할 일 추가</h2>
+
+    <label class="field">
+      <span class="field-label">할 일</span>
+      <input id="inputTitle" class="input" type="text" placeholder="예: 우산 챙겨오기" maxlength="80" autocomplete="off" enterkeyhint="done" />
+    </label>
+
+    <div class="field">
+      <span class="field-label">누가 하나요?</span>
+      <div class="chip-grid" id="inputAssignee"></div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">분류</span>
+      <div class="chip-grid" id="inputCategory"></div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">마감일 <em class="field-optional">(선택)</em></span>
+      <div class="date-row">
+        <input id="inputDue" class="input input-date" type="date" />
+        <button class="mini-btn" type="button" data-due="0">오늘</button>
+        <button class="mini-btn" type="button" data-due="1">내일</button>
+        <button class="mini-btn" type="button" data-due="none">없음</button>
+      </div>
+    </div>
+
+    <label class="field">
+      <span class="field-label">메모 <em class="field-optional">(선택)</em></span>
+      <input id="inputNote" class="input" type="text" placeholder="예: 오늘 비 소식" maxlength="120" autocomplete="off" />
+    </label>
+
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" type="button" id="formCancel">취소</button>
+      <button class="btn btn-primary" type="submit" id="formSubmit">저장</button>
+    </div>
+  </form>
+</div>
+
+<!-- ── 설정 ─────────────────────────────────────────────────── -->
+<div class="sheet-backdrop" id="settingsModal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 class="sheet-title" id="settingsTitle">설정</h2>
+
+    <label class="field">
+      <span class="field-label">Apps Script 웹 앱 URL</span>
+      <input id="inputScriptUrl" class="input input-url" type="url" inputmode="url" autocomplete="off"
+             placeholder="https://script.google.com/macros/s/…/exec" />
+      <span class="field-hint">구글 시트 → 확장 프로그램 → Apps Script → 배포 → 웹 앱 → <b>모든 사용자</b>로 배포한 뒤 나오는 URL</span>
+    </label>
+
+    <div class="settings-row">
+      <button class="btn btn-ghost" type="button" id="btnTestUrl">연결 확인</button>
+      <button class="btn btn-primary" type="button" id="btnSaveUrl">저장</button>
+    </div>
+
+    <div class="settings-info">
+      <p><strong>내 구글 시트</strong><br />
+        <a id="linkSheet" href="#" target="_blank" rel="noopener noreferrer">가족 체크리스트 열기</a>
+      </p>
+      <p><strong>자동 동기화</strong><br />15초마다, 그리고 화면으로 돌아올 때 새로 불러옵니다.</p>
+      <p><strong>지금 사용자</strong><br /><span id="settingsProfile">-</span> · <button class="link-btn" type="button" id="btnChangeProfile">바꾸기</button></p>
+      <p class="settings-version">우리집 체크리스트 v1.0.0</p>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn btn-ghost btn-block" type="button" id="settingsClose">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── 확인 대화상자 ─────────────────────────────────────────── -->
+<div class="sheet-backdrop" id="confirmModal" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h2 class="sheet-title" id="confirmTitle">삭제할까요?</h2>
+    <p class="sheet-sub" id="confirmText">이 항목을 목록에서 지웁니다.</p>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" type="button" id="confirmCancel">취소</button>
+      <button class="btn btn-danger" type="button" id="confirmOk">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── 토스트 ───────────────────────────────────────────────── -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden>
+  <span id="toastText"></span>
+  <button class="toast-action" id="toastAction" type="button" hidden>되돌리기</button>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>
