@@ -9,7 +9,7 @@
   var CONFIG = {
     // 배포가 끝나면 여기에 웹 앱 URL을 넣어두면 설정 화면 없이 바로 동작합니다.
     // (화면의 [설정]에서 넣은 값이 있으면 그 값이 우선합니다.)
-    SCRIPT_URL: '',
+    SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbwm5gwJq7pQPB-aeoYQ1rxG4lnrNXrNYHI4wPFVZPaodDn9pfSXl9Kf4p_qXXF7l2EDzw/exec',
     SHEET_URL: 'https://docs.google.com/spreadsheets/d/1oq1wUVrb616dIJIhjsQgSLFK-z7c8kX_AvpFCual_UA/edit',
     SYNC_MS: 15000,
     KEY_URL: 'fc_script_url_v1',
