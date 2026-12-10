@@ -184,7 +184,7 @@
       </p>
       <p><strong>자동 동기화</strong><br />15초마다, 그리고 화면으로 돌아올 때 새로 불러옵니다.</p>
       <p><strong>지금 사용자</strong><br /><span id="settingsProfile">-</span> · <button class="link-btn" type="button" id="btnChangeProfile">바꾸기</button></p>
-      <p class="settings-version">우리집 체크리스트 v1.1.1</p>
+      <p class="settings-version">우리집 체크리스트 v1.1.2</p>
     </div>
 
     <div class="sheet-actions">
@@ -198,7 +198,7 @@
   <div class="sheet sheet-auto" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
     <div class="sheet-grip" aria-hidden="true"></div>
     <h2 class="sheet-title" id="voiceTitle">말로 할 일 등록</h2>
-    <p class="sheet-sub" id="voiceSub">예: “오늘 연아 우산 챙기기”, “내일 아빠 학원 결제하기”</p>
+    <p class="sheet-sub" id="voiceSub">천천히 이어서 말씀하셔도 돼요. 다 말한 뒤 [등록]을 눌러주세요.</p>
 
     <div class="voice-stage">
       <button class="voice-mic" id="btnVoiceMic" type="button" aria-label="마이크 켜기 또는 끄기">
@@ -218,8 +218,9 @@
 
     <div class="sheet-actions" id="voiceActions">
       <button class="btn btn-ghost" type="button" id="voiceCancel">닫기</button>
+      <button class="btn btn-ghost" type="button" id="voiceRetry" hidden>🔄 다시</button>
       <button class="btn btn-ghost" type="button" id="voiceEdit" hidden>수정</button>
-      <button class="btn btn-primary" type="button" id="voiceSave" hidden>바로 등록</button>
+      <button class="btn btn-primary" type="button" id="voiceSave" hidden>등록</button>
     </div>
   </div>
 </div>

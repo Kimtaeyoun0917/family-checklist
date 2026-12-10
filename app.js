@@ -899,10 +899,12 @@
   var voiceState = {
     rec: null,
     listening: false,
+    manualStop: false,
     mode: 'modal', // 'modal' | 'form'
     parsed: null,
-    autoTimer: null,
-    countdownTimer: null
+    accumulatedText: '',
+    silenceTimer: null,
+    SILENCE_GRACE_MS: 5000
   };
 
   function getSpeechRecognitionCtor() {
@@ -1107,11 +1109,11 @@
   }
 
   function clearVoiceTimers() {
-    if (voiceState.autoTimer) { clearTimeout(voiceState.autoTimer); voiceState.autoTimer = null; }
-    if (voiceState.countdownTimer) { clearInterval(voiceState.countdownTimer); voiceState.countdownTimer = null; }
+    if (voiceState.silenceTimer) { clearTimeout(voiceState.silenceTimer); voiceState.silenceTimer = null; }
   }
 
-  function stopVoiceRecognition() {
+  function stopVoiceRecognition(isManual) {
+    if (isManual !== false) voiceState.manualStop = true;
     clearVoiceTimers();
     voiceState.listening = false;
     if (voiceState.rec) {
@@ -1150,9 +1152,10 @@
       '</div>';
     }).join('');
 
+    $('voiceRetry').hidden = false;
     $('voiceEdit').hidden = items.length !== 1;
     $('voiceSave').hidden = false;
-    $('voiceSave').textContent = items.length > 1 ? ('바로 등록 (' + items.length + '건)') : '바로 등록';
+    $('voiceSave').textContent = items.length > 1 ? ('등록 (' + items.length + '건)') : '등록';
   }
 
   function commitVoiceParsed() {
@@ -1182,38 +1185,26 @@
       } else {
         toast('🎙️ ' + items.length + '건을 나눠서 등록했어요!');
       }
+      refresh({ silent: true, quiet: true });
     }).catch(function () { /* addItem에서 알림 */ });
   }
 
-  function scheduleVoiceAutoCommit(items, rawText) {
-    updateVoicePreview(items, rawText);
-    $('voiceStatus').textContent = items.length > 1
-      ? ('인식 완료! ' + items.length + '건으로 나눠서 곧 등록됩니다')
-      : '인식 완료! 곧 등록됩니다';
-    var sec = 2;
-    $('voiceCountdown').hidden = false;
-    $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (취소하려면 [닫기])';
-    voiceState.countdownTimer = setInterval(function () {
-      sec -= 1;
-      if (sec > 0) $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (취소하려면 [닫기])';
-    }, 1000);
-    voiceState.autoTimer = setTimeout(commitVoiceParsed, 1600);
-  }
-
-  function startVoice(mode) {
+  function startVoice(mode, keepBuffer) {
     var Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       toast('이 브라우저에서는 음성 인식을 지원하지 않아요. 크롬이나 삼성 인터넷에서 열어 주세요.');
       return;
     }
 
-    stopVoiceRecognition();
+    stopVoiceRecognition(true);
     voiceState.mode = mode;
+    voiceState.manualStop = false;
+    if (!keepBuffer) voiceState.accumulatedText = '';
 
     var rec = new Ctor();
     rec.lang = 'ko-KR';
     rec.interimResults = true;
-    rec.continuous = false;
+    rec.continuous = (mode === 'modal');
     rec.maxAlternatives = 1;
     voiceState.rec = rec;
     voiceState.listening = true;
@@ -1222,87 +1213,109 @@
       $('btnVoiceMic').classList.add('listening');
       $('btnVoiceMic').classList.remove('idle');
       $('fabVoice').classList.add('listening');
-      $('voiceStatus').textContent = '듣고 있어요… 말씀해 주세요';
+      $('voiceStatus').textContent = '듣고 있어요… 천천히 말씀하세요 (5초 여유)';
       $('voiceCountdown').hidden = true;
     } else {
       $('btnFormVoice').classList.add('listening');
       toast('🎙️ 말씀해 주세요…');
     }
 
-    var finalTranscript = '';
-    var latestTranscript = '';
-    var committedOrScheduled = false;
+    var sessionFinal = '';
 
-    function finalizeTranscript(text) {
-      if (committedOrScheduled) return;
-      var clean = String(text || '').trim();
-      if (!clean) return;
-      committedOrScheduled = true;
-      var items = parseVoiceItems(clean);
-      if (mode === 'modal') {
-        stopVoiceRecognition();
-        scheduleVoiceAutoCommit(items, clean);
-      } else {
-        var first = items[0];
-        if (first) {
-          $('inputTitle').value = first.title;
-          form.assignee = first.assignee;
-          form.category = first.category;
-          syncFormChips();
-          if (first.dueDate) $('inputDue').value = first.dueDate;
+    function armSilenceTimer() {
+      clearVoiceTimers();
+      if (mode !== 'modal') return;
+      voiceState.silenceTimer = setTimeout(function () {
+        if (!voiceState.listening) return;
+        stopVoiceRecognition(true);
+        if (voiceState.parsed && voiceState.parsed.length) {
+          $('voiceStatus').textContent = '확인 후 [등록]을 누르거나 🎙️로 이어 말하세요';
+        } else {
+          $('voiceStatus').textContent = '마이크가 꺼졌어요. 🎙️를 눌러 다시 말씀해 주세요';
         }
-        stopVoiceRecognition();
-        toast('🎙️ 입력했어요! 확인 후 저장을 눌러주세요');
-      }
+      }, voiceState.SILENCE_GRACE_MS);
     }
 
+    armSilenceTimer();
+
     rec.onresult = function (ev) {
+      armSilenceTimer();
       var interim = '';
       for (var i = ev.resultIndex; i < ev.results.length; i++) {
         var t = ev.results[i][0].transcript;
-        if (ev.results[i].isFinal) finalTranscript += t + ' ';
+        if (ev.results[i].isFinal) sessionFinal += t + ' ';
         else interim += t;
       }
-      var combined = (finalTranscript + interim).trim();
+      var combined = [voiceState.accumulatedText, sessionFinal.trim(), interim.trim()]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (!combined) return;
-      latestTranscript = combined;
 
       if (mode === 'modal') {
         updateVoicePreview(parseVoiceItems(combined), combined);
-        if (finalTranscript.trim()) {
-          finalizeTranscript(finalTranscript.trim());
-        }
       } else {
-        var p0 = parseVoiceCommand(combined);
-        $('inputTitle').value = p0.title;
-        if (finalTranscript.trim()) {
-          finalizeTranscript(finalTranscript.trim());
+        var items = parseVoiceItems(combined);
+        var p0 = items[0];
+        if (p0) {
+          $('inputTitle').value = p0.title;
+          if (sessionFinal.trim()) {
+            form.assignee = p0.assignee;
+            form.category = p0.category;
+            syncFormChips();
+            if (p0.dueDate) $('inputDue').value = p0.dueDate;
+            stopVoiceRecognition(true);
+            toast('🎙️ 입력했어요! 확인 후 저장을 눌러주세요');
+          }
         }
       }
     };
 
     rec.onerror = function (ev) {
-      if (latestTranscript && !committedOrScheduled) {
-        finalizeTranscript(latestTranscript);
+      if (sessionFinal.trim()) {
+        voiceState.accumulatedText = [voiceState.accumulatedText, sessionFinal.trim()].filter(Boolean).join(' ').trim();
+      }
+      if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+        stopVoiceRecognition(true);
+        var permMsg = '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.';
+        if (mode === 'modal') $('voiceStatus').textContent = permMsg;
+        else toast(permMsg);
         return;
       }
-      stopVoiceRecognition();
-      var msg = '음성을 듣지 못했어요. 마이크를 눌러 다시 말씀해 주세요.';
-      if (ev && ev.error === 'not-allowed') msg = '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.';
-      else if (ev && ev.error === 'no-speech') msg = '목소리가 들리지 않았어요. 마이크를 눌러 다시 말해 주세요.';
-      if (mode === 'modal') $('voiceStatus').textContent = msg;
-      else toast(msg);
+      if (mode === 'modal' && !voiceState.manualStop && ev && ev.error === 'no-speech') {
+        // 무음 오류로 끊기려 해도 유예 시간 안이면 onend에서 이어서 대기
+        return;
+      }
+      stopVoiceRecognition(true);
+      var msg = '음성을 듣지 못했어요. 🎙️를 눌러 다시 말씀해 주세요.';
+      if (mode === 'modal') {
+        $('voiceStatus').textContent = voiceState.parsed
+          ? '확인 후 [등록]을 누르거나 🎙️로 이어 말하세요'
+          : msg;
+      } else {
+        toast(msg);
+      }
     };
 
     rec.onend = function () {
-      if (!committedOrScheduled && latestTranscript) {
-        finalizeTranscript(latestTranscript);
-        return;
+      if (sessionFinal.trim()) {
+        voiceState.accumulatedText = [voiceState.accumulatedText, sessionFinal.trim()].filter(Boolean).join(' ').trim();
+        sessionFinal = '';
+      }
+      if (mode === 'modal' && !voiceState.manualStop && voiceState.listening) {
+        // 유예 시간이 남아있으면 브라우저가 중간에 끊더라도 자동으로 이어 듣기
+        try {
+          rec.start();
+          return;
+        } catch (e) { /* 재시작 실패 시 아래 정지 처리 */ }
       }
       if (voiceState.listening) {
-        stopVoiceRecognition();
-        if (mode === 'modal' && !voiceState.parsed) {
-          $('voiceStatus').textContent = '마이크를 눌러 다시 말씀해 주세요';
+        stopVoiceRecognition(true);
+        if (mode === 'modal') {
+          $('voiceStatus').textContent = voiceState.parsed
+            ? '확인 후 [등록]을 누르거나 🎙️로 이어 말하세요'
+            : '마이크를 눌러 말씀해 주세요';
         }
       }
     };
@@ -1310,28 +1323,35 @@
     try {
       rec.start();
     } catch (e) {
-      stopVoiceRecognition();
+      stopVoiceRecognition(true);
       toast('마이크를 시작하지 못했어요. 다시 눌러주세요.');
     }
   }
 
-  function openVoiceModal() {
-    if (!hasUrl()) { openSettings(); return; }
+  function resetVoiceModalUI() {
     clearVoiceTimers();
     voiceState.parsed = null;
+    voiceState.accumulatedText = '';
     $('voiceTranscriptBox').hidden = true;
     $('voiceTranscript').textContent = '';
     $('voicePreview').hidden = true;
+    $('voicePreview').innerHTML = '';
     $('voiceCountdown').hidden = true;
+    $('voiceRetry').hidden = true;
     $('voiceEdit').hidden = true;
     $('voiceSave').hidden = true;
-    $('voiceStatus').textContent = '듣고 있어요… 말씀해 주세요';
+    $('voiceStatus').textContent = '듣고 있어요… 천천히 말씀하세요 (5초 여유)';
+  }
+
+  function openVoiceModal() {
+    if (!hasUrl()) { openSettings(); return; }
+    resetVoiceModalUI();
     openSheet('voiceModal');
-    startVoice('modal');
+    startVoice('modal', false);
   }
 
   function closeVoiceModal() {
-    stopVoiceRecognition();
+    stopVoiceRecognition(true);
     closeSheet('voiceModal');
   }
 
@@ -1401,14 +1421,18 @@
       else startVoice('form');
     });
     $('btnVoiceMic').addEventListener('click', function () {
-      clearVoiceTimers();
-      $('voiceCountdown').hidden = true;
       if (voiceState.listening && voiceState.mode === 'modal') {
-        stopVoiceRecognition();
-        $('voiceStatus').textContent = '마이크를 눌러 말씀해 주세요';
+        stopVoiceRecognition(true);
+        $('voiceStatus').textContent = voiceState.parsed
+          ? '일시 정지 · [등록]을 누르거나 🎙️로 이어 말하세요'
+          : '마이크를 눌러 말씀해 주세요';
       } else {
-        startVoice('modal');
+        startVoice('modal', !!voiceState.parsed);
       }
+    });
+    $('voiceRetry').addEventListener('click', function () {
+      resetVoiceModalUI();
+      startVoice('modal', false);
     });
     $('voiceCancel').addEventListener('click', closeVoiceModal);
     $('voiceSave').addEventListener('click', commitVoiceParsed);
