@@ -917,17 +917,23 @@
     return '준비물';
   }
 
-  function parseVoiceCommand(rawText, baseDate) {
-    var text = String(rawText || '').replace(/\s+/g, ' ').trim();
-    var work = text;
-    var base = baseDate ? new Date(baseDate.getTime()) : new Date();
-    base.setHours(0, 0, 0, 0);
+  function normalizeVoiceTokens(rawText) {
+    var s = String(rawText || '').replace(/[,·/]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // 2단어짜리 날짜·담당자 표현은 공백 없이 붙여 토큰화하기 쉽게 정리
+    s = s
+      .replace(/(이번|다음)\s+주\s+(월|화|수|목|금|토|일)요일/g, '$1주$2요일')
+      .replace(/차주\s+(월|화|수|목|금|토|일)요일/g, '다음주$1요일')
+      .replace(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, '$1월$2일')
+      .replace(/엄마\s+아빠/g, '엄마아빠')
+      .replace(/연아\s+연우/g, '연아연우')
+      .replace(/가족\s+모두/g, '가족모두')
+      .replace(/온\s+가족/g, '온가족')
+      .replace(/다\s+같이/g, '다같이');
+    return s ? s.split(' ') : [];
+  }
 
-    var dueDate = '';
-    var dueLabel = '';
-
-    // 1) 날짜 파싱
-    var mRel = /(?:^|\s)(오늘|금일|내일|명일|모레|글피)(?:까지|에|도|은|는)?(?=\s|$)/.exec(work);
+  function matchDateToken(tok, base) {
+    var mRel = /^(오늘|금일|내일|명일|모레|글피)(?:까지|에|도|은|는|꺼|거)?$/.exec(tok);
     if (mRel) {
       var offset = 0;
       if (mRel[1] === '내일' || mRel[1] === '명일') offset = 1;
@@ -935,93 +941,168 @@
       else if (mRel[1] === '글피') offset = 3;
       var dRel = new Date(base.getTime());
       dRel.setDate(dRel.getDate() + offset);
-      dueDate = ymd(dRel);
-      dueLabel = offset === 0 ? '오늘' : (offset === 1 ? '내일' : mRel[1]);
-      work = (work.slice(0, mRel.index) + ' ' + work.slice(mRel.index + mRel[0].length)).trim();
-    } else {
-      var mWeek = /(?:^|\s)(?:(이번\s*주|다음\s*주|차주)\s*)?(월|화|수|목|금|토|일)요일(?:까지|에)?(?=\s|$)/.exec(work);
-      if (mWeek) {
-        var wMap = { '일': 0, '월': 1, '화': 2, '수': 3, '목': 4, '금': 5, '토': 6 };
-        var targetDow = wMap[mWeek[2]];
-        var curDow = base.getDay();
-        var diff = targetDow - curDow;
-        if (mWeek[1] && /다음|차주/.test(mWeek[1])) {
-          diff += 7;
-          if (diff <= 0) diff += 7;
-        } else if (!mWeek[1]) {
-          if (diff < 0) diff += 7;
-        }
-        var dWeek = new Date(base.getTime());
-        dWeek.setDate(dWeek.getDate() + diff);
-        dueDate = ymd(dWeek);
-        dueLabel = (mWeek[1] ? mWeek[1].replace(/\s+/g, '') + ' ' : '') + mWeek[2] + '요일';
-        work = (work.slice(0, mWeek.index) + ' ' + work.slice(mWeek.index + mWeek[0].length)).trim();
-      } else {
-        var mMd = /(?:^|\s)(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:까지|에)?(?=\s|$)/.exec(work);
-        if (mMd) {
-          var mm = Number(mMd[1]), dd = Number(mMd[2]);
-          if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-            var yr = base.getFullYear();
-            var cand = new Date(yr, mm - 1, dd);
-            if (cand.getTime() < base.getTime() - 86400000 * 30) cand = new Date(yr + 1, mm - 1, dd);
-            dueDate = ymd(cand);
-            dueLabel = mm + '월 ' + dd + '일';
-            work = (work.slice(0, mMd.index) + ' ' + work.slice(mMd.index + mMd[0].length)).trim();
-          }
-        } else {
-          var mDay = /(?:^|\s)(\d{1,2})\s*일(?:까지|에)?(?=\s|$)/.exec(work);
-          if (mDay) {
-            var dayNum = Number(mDay[1]);
-            if (dayNum >= 1 && dayNum <= 31) {
-              var candD = new Date(base.getFullYear(), base.getMonth(), dayNum);
-              if (candD.getTime() < base.getTime()) candD = new Date(base.getFullYear(), base.getMonth() + 1, dayNum);
-              dueDate = ymd(candD);
-              dueLabel = (candD.getMonth() + 1) + '월 ' + dayNum + '일';
-              work = (work.slice(0, mDay.index) + ' ' + work.slice(mDay.index + mDay[0].length)).trim();
-            }
-          }
-        }
+      return {
+        dueDate: ymd(dRel),
+        dueLabel: offset === 0 ? '오늘' : (offset === 1 ? '내일' : mRel[1])
+      };
+    }
+
+    var mWeek = /^(?:(이번주|다음주))?(월|화|수|목|금|토|일)요일(?:까지|에|은|는|도)?$/.exec(tok);
+    if (mWeek) {
+      var wMap = { '일': 0, '월': 1, '화': 2, '수': 3, '목': 4, '금': 5, '토': 6 };
+      var targetDow = wMap[mWeek[2]];
+      var curDow = base.getDay();
+      var diff = targetDow - curDow;
+      if (mWeek[1] === '다음주') {
+        diff += 7;
+        if (diff <= 0) diff += 7;
+      } else if (!mWeek[1]) {
+        if (diff < 0) diff += 7;
+      }
+      var dWeek = new Date(base.getTime());
+      dWeek.setDate(dWeek.getDate() + diff);
+      return {
+        dueDate: ymd(dWeek),
+        dueLabel: (mWeek[1] ? mWeek[1].replace('주', ' 주 ') : '') + mWeek[2] + '요일'
+      };
+    }
+
+    var mMd = /^(\d{1,2})월(\d{1,2})일(?:까지|에|은|는|도)?$/.exec(tok);
+    if (mMd) {
+      var mm = Number(mMd[1]), dd = Number(mMd[2]);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        var yr = base.getFullYear();
+        var cand = new Date(yr, mm - 1, dd);
+        if (cand.getTime() < base.getTime() - 86400000 * 30) cand = new Date(yr + 1, mm - 1, dd);
+        return { dueDate: ymd(cand), dueLabel: mm + '월 ' + dd + '일' };
       }
     }
 
-    // 2) 담당자 파싱
-    var assignee = '';
-    var assigneePatterns = [
-      { re: /(?:^|\s)(엄마\s*아빠|부모님?)(?:이|가|은|는|꺼|거|한테|에게|도)?(?=\s|$)/, val: '엄마·아빠' },
-      { re: /(?:^|\s)(연아\s*연우|아이들|애들)(?:이|가|은|는|꺼|거|한테|에게|도)?(?=\s|$)/, val: '연아·연우' },
-      { re: /(?:^|\s)(가족\s*모두|온\s*가족|다\s*같이|다같이|가족들?)(?:이|가|은|는|꺼|거|도)?(?=\s|$)/, val: '가족 모두' },
-      { re: /(?:^|\s)연아(?:이|가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '연아' },
-      { re: /(?:^|\s)연우(?:이|가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '연우' },
-      { re: /(?:^|\s)아빠(?:가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '아빠' },
-      { re: /(?:^|\s)엄마(?:가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '엄마' }
-    ];
-    for (var i = 0; i < assigneePatterns.length; i++) {
-      var mA = assigneePatterns[i].re.exec(work);
-      if (mA) {
-        assignee = assigneePatterns[i].val;
-        work = (work.slice(0, mA.index) + ' ' + work.slice(mA.index + mA[0].length)).trim();
-        break;
+    var mDay = /^(\d{1,2})일(?:까지|에|은|는|도)?$/.exec(tok);
+    if (mDay) {
+      var dayNum = Number(mDay[1]);
+      if (dayNum >= 1 && dayNum <= 31) {
+        var candD = new Date(base.getFullYear(), base.getMonth(), dayNum);
+        if (candD.getTime() < base.getTime()) candD = new Date(base.getFullYear(), base.getMonth() + 1, dayNum);
+        return { dueDate: ymd(candD), dueLabel: (candD.getMonth() + 1) + '월 ' + dayNum + '일' };
       }
     }
-    if (!assignee) assignee = state.profile || '가족 모두';
+    return null;
+  }
 
-    // 3) 명령 어미 정리
-    work = work
+  function matchAssigneeToken(tok) {
+    if (/^(엄마아빠|부모님?)(?:이|가|은|는|꺼|거|한테|에게|도)?$/.test(tok)) return '엄마·아빠';
+    if (/^(연아연우|아이들|애들)(?:이|가|은|는|꺼|거|한테|에게|도)?$/.test(tok)) return '연아·연우';
+    if (/^(가족모두|온가족|다같이|가족들?)(?:이|가|은|는|꺼|거|도)?$/.test(tok)) return '가족 모두';
+    if (/^연아(?:이|가|은|는|꺼|거|한테|에게|랑|도)?$/.test(tok)) return '연아';
+    if (/^연우(?:이|가|은|는|꺼|거|한테|에게|랑|도)?$/.test(tok)) return '연우';
+    if (/^아빠(?:가|은|는|꺼|거|한테|에게|랑|도)?$/.test(tok)) return '아빠';
+    if (/^엄마(?:가|은|는|꺼|거|한테|에게|랑|도)?$/.test(tok)) return '엄마';
+    return '';
+  }
+
+  function cleanTitleText(words, fallbackText) {
+    var w = words.join(' ').trim();
+    w = w
+      .replace(/^(그리고|하고|또|그다음|다음에)\s+/g, '')
+      .replace(/\s+(그리고|하고|또)$/g, '')
       .replace(/\s+(등록|추가|입력|저장|메모)\s*(해\s*줘|해줘|해주세요|해|하기)?$/g, '')
       .replace(/\s+(적어\s*줘|적어줘|넣어\s*줘|넣어줘|알려\s*줘|알려줘)$/g, '')
+      .replace(/(챙기|하|사|보내|가|오|씻|쓰|내|읽)고$/g, '$1기')
       .replace(/\s+/g, ' ')
       .trim();
+    return w || fallbackText;
+  }
 
-    var title = work || text;
-    var category = guessCategory(title);
+  function parseVoiceItems(rawText, baseDate) {
+    var text = String(rawText || '').replace(/\s+/g, ' ').trim();
+    if (!text) return [];
+    var base = baseDate ? new Date(baseDate.getTime()) : new Date();
+    base.setHours(0, 0, 0, 0);
 
-    return {
-      raw: text,
-      title: title,
-      assignee: assignee,
-      category: category,
-      dueDate: dueDate,
-      dueLabel: dueLabel
+    var tokens = normalizeVoiceTokens(text);
+    var items = [];
+    var cur = { dueDate: '', dueLabel: '', assignee: '', words: [] };
+    var lastDueDate = '';
+    var lastDueLabel = '';
+
+    function pushCurrent() {
+      if (!cur.words.length) return;
+      var title = cleanTitleText(cur.words, text);
+      var assignee = cur.assignee || (state.profile || '가족 모두');
+      items.push({
+        raw: text,
+        title: title,
+        assignee: assignee,
+        category: guessCategory(title),
+        dueDate: cur.dueDate,
+        dueLabel: cur.dueLabel
+      });
+    }
+
+    for (var i = 0; i < tokens.length; i++) {
+      var tok = tokens[i];
+      if (/^(그리고|또)$/.test(tok) && cur.words.length > 0) {
+        pushCurrent();
+        cur = { dueDate: lastDueDate, dueLabel: lastDueLabel, assignee: '', words: [] };
+        continue;
+      }
+
+      var dHit = matchDateToken(tok, base);
+      if (dHit) {
+        if (cur.words.length > 0) {
+          pushCurrent();
+          cur = { dueDate: dHit.dueDate, dueLabel: dHit.dueLabel, assignee: '', words: [] };
+        } else {
+          cur.dueDate = dHit.dueDate;
+          cur.dueLabel = dHit.dueLabel;
+        }
+        lastDueDate = dHit.dueDate;
+        lastDueLabel = dHit.dueLabel;
+        continue;
+      }
+
+      var aHit = matchAssigneeToken(tok);
+      if (aHit) {
+        if (cur.words.length > 0) {
+          pushCurrent();
+          cur = { dueDate: lastDueDate, dueLabel: lastDueLabel, assignee: aHit, words: [] };
+        } else if (cur.assignee) {
+          cur.assignee = aHit;
+        } else {
+          cur.assignee = aHit;
+        }
+        continue;
+      }
+
+      cur.words.push(tok);
+    }
+
+    if (cur.words.length > 0) {
+      pushCurrent();
+    } else if (!items.length) {
+      items.push({
+        raw: text,
+        title: text,
+        assignee: cur.assignee || (state.profile || '가족 모두'),
+        category: guessCategory(text),
+        dueDate: cur.dueDate,
+        dueLabel: cur.dueLabel
+      });
+    }
+
+    return items;
+  }
+
+  function parseVoiceCommand(rawText, baseDate) {
+    var list = parseVoiceItems(rawText, baseDate);
+    return list[0] || {
+      raw: String(rawText || '').trim(),
+      title: String(rawText || '').trim(),
+      assignee: state.profile || '가족 모두',
+      category: '준비물',
+      dueDate: '',
+      dueLabel: ''
     };
   }
 
@@ -1045,35 +1126,78 @@
     if (formMic) formMic.classList.remove('listening');
   }
 
-  function updateVoicePreview(parsed) {
-    voiceState.parsed = parsed;
+  function updateVoicePreview(items, rawText) {
+    voiceState.parsed = items;
     $('voiceTranscriptBox').hidden = false;
-    $('voiceTranscript').textContent = parsed.raw;
-    $('voicePreview').hidden = false;
-    $('vpTitle').textContent = parsed.title;
-    $('vpAssignee').textContent = memberEmoji(parsed.assignee) + ' ' + parsed.assignee;
-    var catObj = categoryObj(parsed.category);
-    $('vpCategory').textContent = (catObj ? catObj.emoji + ' ' : '') + parsed.category;
-    $('vpDue').textContent = parsed.dueDate ? ('📅 ' + (parsed.dueLabel || parsed.dueDate) + ' (' + parsed.dueDate + ')') : '📅 마감일 없음';
-    $('voiceEdit').hidden = false;
+    $('voiceTranscript').textContent = rawText;
+
+    var box = $('voicePreview');
+    box.hidden = false;
+    box.innerHTML = items.map(function (p, idx) {
+      var cat = categoryInfo(p.category);
+      var dueText = p.dueDate ? ('📅 ' + (p.dueLabel || p.dueDate)) : '📅 날짜 없음';
+      var prefix = items.length > 1 ? ((idx + 1) + '. ') : '';
+      return '<div class="voice-preview-item">' +
+        '<div class="voice-preview-row">' +
+          '<span class="voice-preview-label">' + prefix + '할 일</span>' +
+          '<strong>' + esc(p.title) + '</strong>' +
+        '</div>' +
+        '<div class="voice-preview-chips">' +
+          '<span class="badge">' + esc(memberEmoji(p.assignee) + ' ' + p.assignee) + '</span>' +
+          '<span class="badge">' + esc((cat ? cat.emoji + ' ' : '') + p.category) + '</span>' +
+          '<span class="badge">' + esc(dueText) + '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    $('voiceEdit').hidden = items.length !== 1;
     $('voiceSave').hidden = false;
+    $('voiceSave').textContent = items.length > 1 ? ('바로 등록 (' + items.length + '건)') : '바로 등록';
   }
 
   function commitVoiceParsed() {
     clearVoiceTimers();
-    var p = voiceState.parsed;
-    if (!p || !p.title) return;
+    var items = voiceState.parsed;
+    if (!items || !items.length) return;
     closeVoiceModal();
-    addItem({
-      title: p.title,
-      assignee: p.assignee,
-      category: p.category,
-      dueDate: p.dueDate,
-      note: '',
-      createdBy: state.profile || p.assignee || '가족'
-    }).then(function () {
-      toast('🎙️ 등록했어요 · ' + p.assignee + (p.dueLabel ? ' (' + p.dueLabel + ')' : ''));
+
+    var seq = Promise.resolve();
+    items.forEach(function (p) {
+      seq = seq.then(function () {
+        return addItem({
+          title: p.title,
+          assignee: p.assignee,
+          category: p.category,
+          dueDate: p.dueDate,
+          note: '',
+          createdBy: state.profile || p.assignee || '가족'
+        });
+      });
+    });
+
+    seq.then(function () {
+      if (items.length === 1) {
+        var one = items[0];
+        toast('🎙️ 등록했어요 · ' + one.assignee + (one.dueLabel ? ' (' + one.dueLabel + ')' : ''));
+      } else {
+        toast('🎙️ ' + items.length + '건을 나눠서 등록했어요!');
+      }
     }).catch(function () { /* addItem에서 알림 */ });
+  }
+
+  function scheduleVoiceAutoCommit(items, rawText) {
+    updateVoicePreview(items, rawText);
+    $('voiceStatus').textContent = items.length > 1
+      ? ('인식 완료! ' + items.length + '건으로 나눠서 곧 등록됩니다')
+      : '인식 완료! 곧 등록됩니다';
+    var sec = 2;
+    $('voiceCountdown').hidden = false;
+    $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (취소하려면 [닫기])';
+    voiceState.countdownTimer = setInterval(function () {
+      sec -= 1;
+      if (sec > 0) $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (취소하려면 [닫기])';
+    }, 1000);
+    voiceState.autoTimer = setTimeout(commitVoiceParsed, 1600);
   }
 
   function startVoice(mode) {
@@ -1106,6 +1230,31 @@
     }
 
     var finalTranscript = '';
+    var latestTranscript = '';
+    var committedOrScheduled = false;
+
+    function finalizeTranscript(text) {
+      if (committedOrScheduled) return;
+      var clean = String(text || '').trim();
+      if (!clean) return;
+      committedOrScheduled = true;
+      var items = parseVoiceItems(clean);
+      if (mode === 'modal') {
+        stopVoiceRecognition();
+        scheduleVoiceAutoCommit(items, clean);
+      } else {
+        var first = items[0];
+        if (first) {
+          $('inputTitle').value = first.title;
+          form.assignee = first.assignee;
+          form.category = first.category;
+          syncFormChips();
+          if (first.dueDate) $('inputDue').value = first.dueDate;
+        }
+        stopVoiceRecognition();
+        toast('🎙️ 입력했어요! 확인 후 저장을 눌러주세요');
+      }
+    }
 
     rec.onresult = function (ev) {
       var interim = '';
@@ -1116,36 +1265,27 @@
       }
       var combined = (finalTranscript + interim).trim();
       if (!combined) return;
+      latestTranscript = combined;
 
-      var parsed = parseVoiceCommand(combined);
       if (mode === 'modal') {
-        updateVoicePreview(parsed);
+        updateVoicePreview(parseVoiceItems(combined), combined);
         if (finalTranscript.trim()) {
-          $('voiceStatus').textContent = '인식 완료! 곧 등록됩니다';
-          stopVoiceRecognition();
-          var sec = 2;
-          $('voiceCountdown').hidden = false;
-          $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (수정하려면 [수정]을 누르세요)';
-          voiceState.countdownTimer = setInterval(function () {
-            sec -= 1;
-            if (sec > 0) $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (수정하려면 [수정]을 누르세요)';
-          }, 1000);
-          voiceState.autoTimer = setTimeout(commitVoiceParsed, 1600);
+          finalizeTranscript(finalTranscript.trim());
         }
       } else {
-        $('inputTitle').value = parsed.title;
+        var p0 = parseVoiceCommand(combined);
+        $('inputTitle').value = p0.title;
         if (finalTranscript.trim()) {
-          form.assignee = parsed.assignee;
-          form.category = parsed.category;
-          syncFormChips();
-          if (parsed.dueDate) $('inputDue').value = parsed.dueDate;
-          stopVoiceRecognition();
-          toast('🎙️ 입력했어요! 확인 후 저장을 눌러주세요');
+          finalizeTranscript(finalTranscript.trim());
         }
       }
     };
 
     rec.onerror = function (ev) {
+      if (latestTranscript && !committedOrScheduled) {
+        finalizeTranscript(latestTranscript);
+        return;
+      }
       stopVoiceRecognition();
       var msg = '음성을 듣지 못했어요. 마이크를 눌러 다시 말씀해 주세요.';
       if (ev && ev.error === 'not-allowed') msg = '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.';
@@ -1155,6 +1295,10 @@
     };
 
     rec.onend = function () {
+      if (!committedOrScheduled && latestTranscript) {
+        finalizeTranscript(latestTranscript);
+        return;
+      }
       if (voiceState.listening) {
         stopVoiceRecognition();
         if (mode === 'modal' && !voiceState.parsed) {
@@ -1269,7 +1413,8 @@
     $('voiceCancel').addEventListener('click', closeVoiceModal);
     $('voiceSave').addEventListener('click', commitVoiceParsed);
     $('voiceEdit').addEventListener('click', function () {
-      var p = voiceState.parsed;
+      var list = voiceState.parsed;
+      var p = list && list[0];
       closeVoiceModal();
       openForm(null);
       if (p) {
