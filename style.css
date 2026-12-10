@@ -406,11 +406,16 @@ button { font-family: inherit; }
 .list-bottom-space { height: calc(96px + var(--safe-bottom)); }
 
 /* ── 플로팅 버튼 ─────────────────────────────────────────── */
-.fab {
+.fab-group {
   position: fixed;
   right: 18px;
   bottom: calc(18px + var(--safe-bottom));
   z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fab {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -423,6 +428,18 @@ button { font-family: inherit; }
   font-weight: 800;
   box-shadow: 0 10px 22px rgba(240, 119, 156, 0.42);
   cursor: pointer;
+}
+.fab-voice {
+  background: #fff;
+  color: var(--ink);
+  border: 1.5px solid var(--line);
+  padding: 13px 16px 13px 13px;
+  box-shadow: var(--shadow-pop);
+}
+.fab-voice.listening {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
 }
 .fab span[aria-hidden] { font-size: 19px; line-height: 1; margin-top: -2px; }
 .fab:active { transform: scale(0.96); }
@@ -550,6 +567,129 @@ button { font-family: inherit; }
   outline: none;
   min-height: 48px;
 }
+.input-with-mic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.input-with-mic .input { flex: 1; min-width: 0; }
+.mic-inline-btn {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  font-size: 20px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.mic-inline-btn.listening {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  animation: pulseMic 1.2s ease-in-out infinite;
+}
+
+/* ── 말로 등록 ──────────────────────────────────────────── */
+.voice-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0 10px;
+}
+.voice-mic {
+  width: 78px;
+  height: 78px;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary) 0%, #F79BB7 100%);
+  color: #fff;
+  font-size: 32px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(240, 119, 156, 0.38);
+  transition: transform 0.14s ease;
+}
+.voice-mic:active { transform: scale(0.95); }
+.voice-mic.listening {
+  animation: pulseMic 1.2s ease-in-out infinite;
+}
+.voice-mic.idle {
+  background: #F3EFF6;
+  color: var(--ink-soft);
+  box-shadow: none;
+}
+@keyframes pulseMic {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(240, 119, 156, 0.45); }
+  50% { box-shadow: 0 0 0 16px rgba(240, 119, 156, 0); }
+}
+.voice-status {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-align: center;
+}
+.voice-transcript-box {
+  background: #F8F5FA;
+  border-radius: 14px;
+  padding: 11px 14px;
+  margin-top: 10px;
+}
+.voice-box-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.voice-transcript {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.voice-preview {
+  border: 1.5px solid var(--primary);
+  background: #FFF9FB;
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-top: 10px;
+}
+.voice-preview-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 9px;
+}
+.voice-preview-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+.voice-preview-row strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.voice-preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.voice-countdown {
+  margin: 10px 0 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  text-align: center;
+}
+
 .input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(240, 119, 156, 0.13); }
 .input-url { font-size: 13px; }
 .input-date { flex: 1 1 130px; min-width: 0; }
@@ -671,7 +811,7 @@ button { font-family: inherit; }
 
 /* 넓은 화면에서는 플로팅 버튼도 가운데 앱 영역에 붙이기 */
 @media (min-width: 560px) {
-  .fab { right: calc(50% - 260px + 18px); }
+  .fab-group { right: calc(50% - 260px + 18px); }
   .refresh-chip { left: calc(50% - 260px + 18px); }
   .toast { bottom: calc(96px + var(--safe-bottom)); }
 }

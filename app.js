@@ -895,6 +895,302 @@
     return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
   }
 
+  /* ── 말로 등록 (음성 인식 + 스마트 파싱) ────────────────── */
+  var voiceState = {
+    rec: null,
+    listening: false,
+    mode: 'modal', // 'modal' | 'form'
+    parsed: null,
+    autoTimer: null,
+    countdownTimer: null
+  };
+
+  function getSpeechRecognitionCtor() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function guessCategory(text) {
+    var s = String(text || '');
+    if (/학교|학원|수업|숙제|알림장|돌봄|방과후|등교|하교|수영|축구|피아노|미술|태권도|푸르넷|과학탐구|독서/.test(s)) return '학교·학원';
+    if (/결제|송금|이체|입금|납부|신청|예약|구매|주문|해지|갱신|카드|은행|병원/.test(s)) return '결제·할일';
+    if (/청소|설거지|빨래|정리|쓰레기|분리수거|요리|장보기|마트|세탁/.test(s)) return '집안일';
+    return '준비물';
+  }
+
+  function parseVoiceCommand(rawText, baseDate) {
+    var text = String(rawText || '').replace(/\s+/g, ' ').trim();
+    var work = text;
+    var base = baseDate ? new Date(baseDate.getTime()) : new Date();
+    base.setHours(0, 0, 0, 0);
+
+    var dueDate = '';
+    var dueLabel = '';
+
+    // 1) 날짜 파싱
+    var mRel = /(?:^|\s)(오늘|금일|내일|명일|모레|글피)(?:까지|에|도|은|는)?(?=\s|$)/.exec(work);
+    if (mRel) {
+      var offset = 0;
+      if (mRel[1] === '내일' || mRel[1] === '명일') offset = 1;
+      else if (mRel[1] === '모레') offset = 2;
+      else if (mRel[1] === '글피') offset = 3;
+      var dRel = new Date(base.getTime());
+      dRel.setDate(dRel.getDate() + offset);
+      dueDate = ymd(dRel);
+      dueLabel = offset === 0 ? '오늘' : (offset === 1 ? '내일' : mRel[1]);
+      work = (work.slice(0, mRel.index) + ' ' + work.slice(mRel.index + mRel[0].length)).trim();
+    } else {
+      var mWeek = /(?:^|\s)(?:(이번\s*주|다음\s*주|차주)\s*)?(월|화|수|목|금|토|일)요일(?:까지|에)?(?=\s|$)/.exec(work);
+      if (mWeek) {
+        var wMap = { '일': 0, '월': 1, '화': 2, '수': 3, '목': 4, '금': 5, '토': 6 };
+        var targetDow = wMap[mWeek[2]];
+        var curDow = base.getDay();
+        var diff = targetDow - curDow;
+        if (mWeek[1] && /다음|차주/.test(mWeek[1])) {
+          diff += 7;
+          if (diff <= 0) diff += 7;
+        } else if (!mWeek[1]) {
+          if (diff < 0) diff += 7;
+        }
+        var dWeek = new Date(base.getTime());
+        dWeek.setDate(dWeek.getDate() + diff);
+        dueDate = ymd(dWeek);
+        dueLabel = (mWeek[1] ? mWeek[1].replace(/\s+/g, '') + ' ' : '') + mWeek[2] + '요일';
+        work = (work.slice(0, mWeek.index) + ' ' + work.slice(mWeek.index + mWeek[0].length)).trim();
+      } else {
+        var mMd = /(?:^|\s)(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:까지|에)?(?=\s|$)/.exec(work);
+        if (mMd) {
+          var mm = Number(mMd[1]), dd = Number(mMd[2]);
+          if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+            var yr = base.getFullYear();
+            var cand = new Date(yr, mm - 1, dd);
+            if (cand.getTime() < base.getTime() - 86400000 * 30) cand = new Date(yr + 1, mm - 1, dd);
+            dueDate = ymd(cand);
+            dueLabel = mm + '월 ' + dd + '일';
+            work = (work.slice(0, mMd.index) + ' ' + work.slice(mMd.index + mMd[0].length)).trim();
+          }
+        } else {
+          var mDay = /(?:^|\s)(\d{1,2})\s*일(?:까지|에)?(?=\s|$)/.exec(work);
+          if (mDay) {
+            var dayNum = Number(mDay[1]);
+            if (dayNum >= 1 && dayNum <= 31) {
+              var candD = new Date(base.getFullYear(), base.getMonth(), dayNum);
+              if (candD.getTime() < base.getTime()) candD = new Date(base.getFullYear(), base.getMonth() + 1, dayNum);
+              dueDate = ymd(candD);
+              dueLabel = (candD.getMonth() + 1) + '월 ' + dayNum + '일';
+              work = (work.slice(0, mDay.index) + ' ' + work.slice(mDay.index + mDay[0].length)).trim();
+            }
+          }
+        }
+      }
+    }
+
+    // 2) 담당자 파싱
+    var assignee = '';
+    var assigneePatterns = [
+      { re: /(?:^|\s)(엄마\s*아빠|부모님?)(?:이|가|은|는|꺼|거|한테|에게|도)?(?=\s|$)/, val: '엄마·아빠' },
+      { re: /(?:^|\s)(연아\s*연우|아이들|애들)(?:이|가|은|는|꺼|거|한테|에게|도)?(?=\s|$)/, val: '연아·연우' },
+      { re: /(?:^|\s)(가족\s*모두|온\s*가족|다\s*같이|다같이|가족들?)(?:이|가|은|는|꺼|거|도)?(?=\s|$)/, val: '가족 모두' },
+      { re: /(?:^|\s)연아(?:이|가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '연아' },
+      { re: /(?:^|\s)연우(?:이|가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '연우' },
+      { re: /(?:^|\s)아빠(?:가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '아빠' },
+      { re: /(?:^|\s)엄마(?:가|은|는|꺼|거|한테|에게|랑|도)?(?=\s|$)/, val: '엄마' }
+    ];
+    for (var i = 0; i < assigneePatterns.length; i++) {
+      var mA = assigneePatterns[i].re.exec(work);
+      if (mA) {
+        assignee = assigneePatterns[i].val;
+        work = (work.slice(0, mA.index) + ' ' + work.slice(mA.index + mA[0].length)).trim();
+        break;
+      }
+    }
+    if (!assignee) assignee = state.profile || '가족 모두';
+
+    // 3) 명령 어미 정리
+    work = work
+      .replace(/\s+(등록|추가|입력|저장|메모)\s*(해\s*줘|해줘|해주세요|해|하기)?$/g, '')
+      .replace(/\s+(적어\s*줘|적어줘|넣어\s*줘|넣어줘|알려\s*줘|알려줘)$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    var title = work || text;
+    var category = guessCategory(title);
+
+    return {
+      raw: text,
+      title: title,
+      assignee: assignee,
+      category: category,
+      dueDate: dueDate,
+      dueLabel: dueLabel
+    };
+  }
+
+  function clearVoiceTimers() {
+    if (voiceState.autoTimer) { clearTimeout(voiceState.autoTimer); voiceState.autoTimer = null; }
+    if (voiceState.countdownTimer) { clearInterval(voiceState.countdownTimer); voiceState.countdownTimer = null; }
+  }
+
+  function stopVoiceRecognition() {
+    clearVoiceTimers();
+    voiceState.listening = false;
+    if (voiceState.rec) {
+      try { voiceState.rec.onresult = null; voiceState.rec.onerror = null; voiceState.rec.onend = null; voiceState.rec.stop(); } catch (e) { /* 무시 */ }
+      voiceState.rec = null;
+    }
+    var micBtn = $('btnVoiceMic');
+    if (micBtn) { micBtn.classList.remove('listening'); micBtn.classList.add('idle'); }
+    var fabV = $('fabVoice');
+    if (fabV) fabV.classList.remove('listening');
+    var formMic = $('btnFormVoice');
+    if (formMic) formMic.classList.remove('listening');
+  }
+
+  function updateVoicePreview(parsed) {
+    voiceState.parsed = parsed;
+    $('voiceTranscriptBox').hidden = false;
+    $('voiceTranscript').textContent = parsed.raw;
+    $('voicePreview').hidden = false;
+    $('vpTitle').textContent = parsed.title;
+    $('vpAssignee').textContent = memberEmoji(parsed.assignee) + ' ' + parsed.assignee;
+    var catObj = categoryObj(parsed.category);
+    $('vpCategory').textContent = (catObj ? catObj.emoji + ' ' : '') + parsed.category;
+    $('vpDue').textContent = parsed.dueDate ? ('📅 ' + (parsed.dueLabel || parsed.dueDate) + ' (' + parsed.dueDate + ')') : '📅 마감일 없음';
+    $('voiceEdit').hidden = false;
+    $('voiceSave').hidden = false;
+  }
+
+  function commitVoiceParsed() {
+    clearVoiceTimers();
+    var p = voiceState.parsed;
+    if (!p || !p.title) return;
+    closeVoiceModal();
+    addItem({
+      title: p.title,
+      assignee: p.assignee,
+      category: p.category,
+      dueDate: p.dueDate,
+      note: '',
+      createdBy: state.profile || p.assignee || '가족'
+    }).then(function () {
+      toast('🎙️ 등록했어요 · ' + p.assignee + (p.dueLabel ? ' (' + p.dueLabel + ')' : ''));
+    }).catch(function () { /* addItem에서 알림 */ });
+  }
+
+  function startVoice(mode) {
+    var Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      toast('이 브라우저에서는 음성 인식을 지원하지 않아요. 크롬이나 삼성 인터넷에서 열어 주세요.');
+      return;
+    }
+
+    stopVoiceRecognition();
+    voiceState.mode = mode;
+
+    var rec = new Ctor();
+    rec.lang = 'ko-KR';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    voiceState.rec = rec;
+    voiceState.listening = true;
+
+    if (mode === 'modal') {
+      $('btnVoiceMic').classList.add('listening');
+      $('btnVoiceMic').classList.remove('idle');
+      $('fabVoice').classList.add('listening');
+      $('voiceStatus').textContent = '듣고 있어요… 말씀해 주세요';
+      $('voiceCountdown').hidden = true;
+    } else {
+      $('btnFormVoice').classList.add('listening');
+      toast('🎙️ 말씀해 주세요…');
+    }
+
+    var finalTranscript = '';
+
+    rec.onresult = function (ev) {
+      var interim = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finalTranscript += t + ' ';
+        else interim += t;
+      }
+      var combined = (finalTranscript + interim).trim();
+      if (!combined) return;
+
+      var parsed = parseVoiceCommand(combined);
+      if (mode === 'modal') {
+        updateVoicePreview(parsed);
+        if (finalTranscript.trim()) {
+          $('voiceStatus').textContent = '인식 완료! 곧 등록됩니다';
+          stopVoiceRecognition();
+          var sec = 2;
+          $('voiceCountdown').hidden = false;
+          $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (수정하려면 [수정]을 누르세요)';
+          voiceState.countdownTimer = setInterval(function () {
+            sec -= 1;
+            if (sec > 0) $('voiceCountdown').textContent = sec + '초 뒤 자동 등록 (수정하려면 [수정]을 누르세요)';
+          }, 1000);
+          voiceState.autoTimer = setTimeout(commitVoiceParsed, 1600);
+        }
+      } else {
+        $('inputTitle').value = parsed.title;
+        if (finalTranscript.trim()) {
+          form.assignee = parsed.assignee;
+          form.category = parsed.category;
+          syncFormChips();
+          if (parsed.dueDate) $('inputDue').value = parsed.dueDate;
+          stopVoiceRecognition();
+          toast('🎙️ 입력했어요! 확인 후 저장을 눌러주세요');
+        }
+      }
+    };
+
+    rec.onerror = function (ev) {
+      stopVoiceRecognition();
+      var msg = '음성을 듣지 못했어요. 마이크를 눌러 다시 말씀해 주세요.';
+      if (ev && ev.error === 'not-allowed') msg = '마이크 권한이 필요해요. 브라우저 설정에서 마이크를 허용해 주세요.';
+      else if (ev && ev.error === 'no-speech') msg = '목소리가 들리지 않았어요. 마이크를 눌러 다시 말해 주세요.';
+      if (mode === 'modal') $('voiceStatus').textContent = msg;
+      else toast(msg);
+    };
+
+    rec.onend = function () {
+      if (voiceState.listening) {
+        stopVoiceRecognition();
+        if (mode === 'modal' && !voiceState.parsed) {
+          $('voiceStatus').textContent = '마이크를 눌러 다시 말씀해 주세요';
+        }
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (e) {
+      stopVoiceRecognition();
+      toast('마이크를 시작하지 못했어요. 다시 눌러주세요.');
+    }
+  }
+
+  function openVoiceModal() {
+    if (!hasUrl()) { openSettings(); return; }
+    clearVoiceTimers();
+    voiceState.parsed = null;
+    $('voiceTranscriptBox').hidden = true;
+    $('voiceTranscript').textContent = '';
+    $('voicePreview').hidden = true;
+    $('voiceCountdown').hidden = true;
+    $('voiceEdit').hidden = true;
+    $('voiceSave').hidden = true;
+    $('voiceStatus').textContent = '듣고 있어요… 말씀해 주세요';
+    openSheet('voiceModal');
+    startVoice('modal');
+  }
+
+  function closeVoiceModal() {
+    stopVoiceRecognition();
+    closeSheet('voiceModal');
+  }
+
   /* ── 이벤트 연결 ───────────────────────────────────────── */
   function bindEvents() {
     // 목록: 체크·수정·삭제
@@ -955,6 +1251,35 @@
       if (!hasUrl()) { openSettings(); return; }
       openForm(null);
     });
+    $('fabVoice').addEventListener('click', openVoiceModal);
+    $('btnFormVoice').addEventListener('click', function () {
+      if (voiceState.listening && voiceState.mode === 'form') stopVoiceRecognition();
+      else startVoice('form');
+    });
+    $('btnVoiceMic').addEventListener('click', function () {
+      clearVoiceTimers();
+      $('voiceCountdown').hidden = true;
+      if (voiceState.listening && voiceState.mode === 'modal') {
+        stopVoiceRecognition();
+        $('voiceStatus').textContent = '마이크를 눌러 말씀해 주세요';
+      } else {
+        startVoice('modal');
+      }
+    });
+    $('voiceCancel').addEventListener('click', closeVoiceModal);
+    $('voiceSave').addEventListener('click', commitVoiceParsed);
+    $('voiceEdit').addEventListener('click', function () {
+      var p = voiceState.parsed;
+      closeVoiceModal();
+      openForm(null);
+      if (p) {
+        $('inputTitle').value = p.title;
+        form.assignee = p.assignee;
+        form.category = p.category;
+        syncFormChips();
+        if (p.dueDate) $('inputDue').value = p.dueDate;
+      }
+    });
     $('formCancel').addEventListener('click', closeForm);
     $('itemForm').addEventListener('submit', submitForm);
 
@@ -1005,6 +1330,7 @@
         if (ev.target !== backdrop) return;
         if (backdrop.id === 'profileModal' && backdrop.dataset.firstRun === '1') return;
         if (backdrop.id === 'confirmModal') { closeConfirm(false); return; }
+        if (backdrop.id === 'voiceModal') { closeVoiceModal(); return; }
         backdrop.hidden = true;
       });
     });
@@ -1015,6 +1341,7 @@
       ['formModal', 'settingsModal'].forEach(function (id) {
         if (!$(id).hidden) $(id).hidden = true;
       });
+      if (!$('voiceModal').hidden) closeVoiceModal();
       if (!$('profileModal').hidden && $('profileModal').dataset.firstRun !== '1') {
         $('profileModal').hidden = true;
       }

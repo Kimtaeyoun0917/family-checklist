@@ -89,10 +89,16 @@
 
   <div class="list-bottom-space"></div>
 
-  <button class="fab" id="fabAdd" type="button" aria-label="할 일 추가">
-    <span aria-hidden="true">＋</span>
-    <span class="fab-label">할 일</span>
-  </button>
+  <div class="fab-group">
+    <button class="fab fab-voice" id="fabVoice" type="button" aria-label="말로 할 일 등록">
+      <span aria-hidden="true">🎙️</span>
+      <span class="fab-label">말로 등록</span>
+    </button>
+    <button class="fab" id="fabAdd" type="button" aria-label="할 일 추가">
+      <span aria-hidden="true">＋</span>
+      <span class="fab-label">할 일</span>
+    </button>
+  </div>
 
   <button class="refresh-chip" id="btnRefresh" type="button" aria-label="새로고침">🔄</button>
 </div>
@@ -116,7 +122,10 @@
 
     <label class="field">
       <span class="field-label">할 일</span>
-      <input id="inputTitle" class="input" type="text" placeholder="예: 우산 챙겨오기" maxlength="80" autocomplete="off" enterkeyhint="done" />
+      <div class="input-with-mic">
+        <input id="inputTitle" class="input" type="text" placeholder="예: 우산 챙겨오기" maxlength="80" autocomplete="off" enterkeyhint="done" />
+        <button class="mic-inline-btn" id="btnFormVoice" type="button" aria-label="말로 입력하기" title="말로 입력하기">🎙️</button>
+      </div>
     </label>
 
     <div class="field">
@@ -175,11 +184,52 @@
       </p>
       <p><strong>자동 동기화</strong><br />15초마다, 그리고 화면으로 돌아올 때 새로 불러옵니다.</p>
       <p><strong>지금 사용자</strong><br /><span id="settingsProfile">-</span> · <button class="link-btn" type="button" id="btnChangeProfile">바꾸기</button></p>
-      <p class="settings-version">우리집 체크리스트 v1.0.0</p>
+      <p class="settings-version">우리집 체크리스트 v1.1.0</p>
     </div>
 
     <div class="sheet-actions">
       <button class="btn btn-ghost btn-block" type="button" id="settingsClose">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── 말로 등록 ──────────────────────────────────────────── -->
+<div class="sheet-backdrop" id="voiceModal" hidden>
+  <div class="sheet sheet-auto" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2 class="sheet-title" id="voiceTitle">말로 할 일 등록</h2>
+    <p class="sheet-sub" id="voiceSub">예: “오늘 연아 우산 챙기기”, “내일 아빠 학원 결제하기”</p>
+
+    <div class="voice-stage">
+      <button class="voice-mic" id="btnVoiceMic" type="button" aria-label="마이크 켜기 또는 끄기">
+        <span class="voice-mic-icon" aria-hidden="true">🎙️</span>
+      </button>
+      <p class="voice-status" id="voiceStatus">마이크를 눌러 말씀해 주세요</p>
+    </div>
+
+    <div class="voice-transcript-box" id="voiceTranscriptBox" hidden>
+      <span class="voice-box-label">들은 내용</span>
+      <p class="voice-transcript" id="voiceTranscript"></p>
+    </div>
+
+    <div class="voice-preview" id="voicePreview" hidden>
+      <div class="voice-preview-row">
+        <span class="voice-preview-label">할 일</span>
+        <strong id="vpTitle">-</strong>
+      </div>
+      <div class="voice-preview-chips">
+        <span class="badge" id="vpAssignee">-</span>
+        <span class="badge" id="vpCategory">-</span>
+        <span class="badge" id="vpDue">날짜 없음</span>
+      </div>
+    </div>
+
+    <p class="voice-countdown" id="voiceCountdown" hidden></p>
+
+    <div class="sheet-actions" id="voiceActions">
+      <button class="btn btn-ghost" type="button" id="voiceCancel">닫기</button>
+      <button class="btn btn-ghost" type="button" id="voiceEdit" hidden>수정</button>
+      <button class="btn btn-primary" type="button" id="voiceSave" hidden>바로 등록</button>
     </div>
   </div>
 </div>
