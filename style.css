@@ -429,7 +429,7 @@ button { font-family: inherit; }
   color: var(--ink-soft);
   line-height: 1.78;
   letter-spacing: -0.1px;
-  white-space: pre-line;
+  white-space: pre-wrap;   /* 줄바꿈과 들여쓰기를 그대로 살린다 */
   word-break: keep-all;
   overflow-wrap: anywhere;
 }

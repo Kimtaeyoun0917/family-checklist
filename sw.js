@@ -7,8 +7,8 @@
      → 체크 상태가 오래된 값으로 되돌아가는 일을 막습니다.
    ───────────────────────────────────────────────────────────── */
 
-var CACHE_NAME = 'family-checklist-v8';
-var VERSION = '1.2.1';
+var CACHE_NAME = 'family-checklist-v9';
+var VERSION = '1.2.2';
 var SHELL = [
   './',
   './index.html',
