@@ -46,7 +46,8 @@
     loading: true,
     syncing: false,
     online: true,
-    lastSync: 0
+    lastSync: 0,
+    openIds: {}   // 세부내용을 펼쳐 둔 항목 id
   };
 
   var form = { id: null, assignee: '', category: '준비물' };
@@ -408,6 +409,9 @@
     var accent = assigneeAccent(item.assignee);
     var cat = categoryInfo(item.category);
     var due = item.dueDate ? dueInfo(item.dueDate) : null;
+    var note = String(item.note || '').replace(/\r\n?/g, '\n').trim();
+    var hasNote = note.length > 0;
+    var open = hasNote && !!state.openIds[item.id];
     var parts = [];
 
     if (item.assignee) {
@@ -425,21 +429,53 @@
       var when = item.completedAt ? shortTime(item.completedAt) : '';
       parts.push('<span class="badge doneby">✅ ' + who + (when ? ' · ' + esc(when) : '') + ' 완료</span>');
     }
+    if (hasNote) {
+      parts.push('<span class="badge note-badge">📝 세부내용<span class="note-chev" aria-hidden="true">▾</span></span>');
+    }
+
+    var bodyAttrs = hasNote
+      ? ' data-act="detail" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') +
+        '" aria-controls="detail-' + esc(item.id) + '" aria-label="세부내용 ' + (open ? '접기' : '보기') + '"'
+      : '';
 
     return '' +
-      '<article class="item' + (done ? ' done' : '') + '" data-id="' + esc(item.id) + '" style="--accent:' + accent + '">' +
+      '<article class="item' + (done ? ' done' : '') + (open ? ' open' : '') + (hasNote ? ' has-note' : '') +
+        '" data-id="' + esc(item.id) + '" style="--accent:' + accent + '">' +
         '<button class="check" type="button" data-act="toggle" aria-pressed="' + (done ? 'true' : 'false') +
           '" aria-label="' + (done ? '완료 취소' : '완료로 표시') + '">✓</button>' +
-        '<div class="item-body">' +
+        '<div class="item-body' + (hasNote ? ' has-note' : '') + '"' + bodyAttrs + '>' +
           '<p class="item-title">' + esc(item.title) + '</p>' +
           '<div class="item-meta">' + parts.join('') + '</div>' +
-          (item.note ? '<p class="item-note">📝 ' + esc(item.note) + '</p>' : '') +
+          (hasNote
+            ? '<div class="item-detail" id="detail-' + esc(item.id) + '" aria-hidden="' + (open ? 'false' : 'true') + '">' +
+                '<div class="item-detail-inner"><p class="item-note">' + esc(note) + '</p></div>' +
+              '</div>'
+            : '') +
         '</div>' +
         '<div class="item-side">' +
           '<button class="mini-icon" type="button" data-act="edit" aria-label="수정">✏️</button>' +
           '<button class="mini-icon" type="button" data-act="delete" aria-label="삭제">🗑️</button>' +
         '</div>' +
       '</article>';
+  }
+
+  /* 세부내용 펼치기/접기 — 목록을 다시 그리지 않고 화면에서 바로 전환 */
+  function setDetailOpen(card, open) {
+    if (!card) return;
+    var detail = card.querySelector('.item-detail');
+    if (!detail) return;
+    var body = card.querySelector('.item-body');
+    card.classList.toggle('open', !!open);
+    detail.setAttribute('aria-hidden', open ? 'false' : 'true');
+    if (body) {
+      body.setAttribute('aria-expanded', open ? 'true' : 'false');
+      body.setAttribute('aria-label', open ? '세부내용 접기' : '세부내용 보기');
+    }
+    var id = card.getAttribute('data-id');
+    if (id) {
+      if (open) state.openIds[id] = true;
+      else delete state.openIds[id];
+    }
   }
 
   function renderList() {
@@ -1357,21 +1393,39 @@
 
   /* ── 이벤트 연결 ───────────────────────────────────────── */
   function bindEvents() {
-    // 목록: 체크·수정·삭제
+    // 목록: 체크·수정·삭제·세부내용 펼치기
     $('list').addEventListener('click', function (ev) {
       var btn = ev.target.closest('[data-act]');
-      if (!btn) return;
-      var card = btn.closest('[data-id]');
+      var card = ev.target.closest('.item[data-id]');
+      if (!btn) {
+        // 버튼이 아닌 카드 영역(제목·여백 등)을 눌러도 세부내용이 열리고 닫힌다
+        if (card && card.classList.contains('has-note')) {
+          setDetailOpen(card, !card.classList.contains('open'));
+        }
+        return;
+      }
       if (!card) return;
       var id = card.getAttribute('data-id');
       var act = btn.getAttribute('data-act');
       if (act === 'toggle') toggleItem(id);
+      else if (act === 'detail') setDetailOpen(card, !card.classList.contains('open'));
       else if (act === 'edit') {
         var idx = indexOfId(id);
         if (idx >= 0) openForm(state.items[idx]);
       } else if (act === 'delete') {
         deleteItem(id);
       }
+    });
+
+    // 키보드(Enter·Space)로도 세부내용을 열고 닫기
+    $('list').addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' && ev.key !== ' ' && ev.key !== 'Spacebar') return;
+      var body = ev.target.closest('.item-body.has-note');
+      if (!body) return;
+      var card = body.closest('.item[data-id]');
+      if (!card) return;
+      ev.preventDefault();
+      setDetailOpen(card, !card.classList.contains('open'));
     });
 
     // 상태 필터
