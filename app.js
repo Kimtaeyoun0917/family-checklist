@@ -412,6 +412,10 @@
     var note = String(item.note || '').replace(/\r\n?/g, '\n').trim();
     var hasNote = note.length > 0;
     var open = hasNote && !!state.openIds[item.id];
+    // 첫 줄은 제목처럼, 나머지는 줄바꿈 그대로 본문처럼 보여 준다
+    var noteLines = note.split('\n');
+    var noteHead = noteLines.length > 1 ? noteLines[0].trim() : '';
+    var noteBody = noteLines.length > 1 ? noteLines.slice(1).join('\n').replace(/^\s*\n+/, '') : note;
     var parts = [];
 
     if (item.assignee) {
@@ -448,7 +452,10 @@
           '<div class="item-meta">' + parts.join('') + '</div>' +
           (hasNote
             ? '<div class="item-detail" id="detail-' + esc(item.id) + '" aria-hidden="' + (open ? 'false' : 'true') + '">' +
-                '<div class="item-detail-inner"><p class="item-note">' + esc(note) + '</p></div>' +
+                '<div class="item-detail-inner"><div class="item-note-box">' +
+                  (noteHead ? '<p class="item-note-title">' + esc(noteHead) + '</p>' : '') +
+                  '<p class="item-note">' + esc(noteBody) + '</p>' +
+                '</div></div>' +
               '</div>'
             : '') +
         '</div>' +
