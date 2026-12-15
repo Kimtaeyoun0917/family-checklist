@@ -1622,7 +1622,27 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 캐시 없이도 동작 */ });
+        // sw.js 는 항상 네트워크에서 확인하고(updateViaCache: none),
+        // 새 버전이 준비되면 바로 대기 없이 교체해 이전 화면이 남지 않게 한다.
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
+          try { reg.update(); } catch (e) { /* 무시 */ }
+          if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+          reg.addEventListener('updatefound', function () {
+            var nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', function () {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                nw.postMessage('SKIP_WAITING');
+              }
+            });
+          });
+          navigator.serviceWorker.addEventListener('controllerchange', function () {
+            // 새 서비스워커가 이어받으면 한 번만 새로 고침해 최신 화면으로 맞춘다
+            if (window.__fcSwReloaded) return;
+            window.__fcSwReloaded = true;
+            window.location.reload();
+          });
+        }).catch(function () { /* 오프라인 캐시 없이도 동작 */ });
       });
     }
   }

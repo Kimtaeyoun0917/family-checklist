@@ -7,13 +7,14 @@
      → 체크 상태가 오래된 값으로 되돌아가는 일을 막습니다.
    ───────────────────────────────────────────────────────────── */
 
-var CACHE_NAME = 'family-checklist-v6';
+var CACHE_NAME = 'family-checklist-v7';
+var VERSION = '1.2.0';
 var SHELL = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
-  './manifest.json',
+  './style.css?v=' + VERSION,
+  './app.js?v=' + VERSION,
+  './manifest.json?v=' + VERSION,
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png'
@@ -55,9 +56,18 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   // 화면 이동: 네트워크 먼저, 안 되면 캐시된 index.html
+  // (안드로이드 WebView·홈화면 앱에서 이전 화면이 남지 않도록 항상 새 문서를 먼저 받는다)
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(function () {
+      fetch(new Request(request, { cache: 'no-store' })).then(function (response) {
+        if (response && response.ok) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) {
+            cache.put('./index.html', copy);
+          });
+        }
+        return response;
+      }).catch(function () {
         return caches.match('./index.html').then(function (cached) {
           return cached || caches.match('./');
         });
