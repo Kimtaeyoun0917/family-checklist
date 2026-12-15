@@ -103,6 +103,32 @@ URL을 채워두면 설정 안내가 뜨지 않고 바로 동작합니다.
 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 뜨고, 인터넷이 잠깐 끊겨도
 마지막 목록은 그대로 보입니다. (저장은 연결됐을 때만 됩니다)
 
+### 4-1. 안드로이드 APK (WebView 앱)
+
+홈 화면 추가 대신 APK 로 설치하려면:
+
+- 빌드: `bash android/build-apk.sh` → `downloads/family_checklist.apk`
+- 패키지: `com.kimtaeyoun.familychecklist` · 앱 이름: `우리집 체크리스트`
+- 서명 키: `work/apk-build/family-checklist.keystore` (비밀번호 `family-checklist-2026`)
+  — 키를 잃으면 기존 설치 위에 덮어 설치할 수 없고 삭제 후 설치해야 합니다.
+- WebView 설정: JavaScript · DOM Storage(담당자·캐시) 사용, 마이크(`RECORD_AUDIO`) 권한과
+  `onPermissionRequest` 처리(보이스 등록), 시작 시 `clearCache(true)` + 주소에 타임스탬프
+  (`?app=1&v=1.2.2&t=…`)를 붙여 **이전 화면이 남지 않게** 했습니다.
+- 외부 링크(구글 시트 등)는 기본 브라우저로 열립니다.
+
+---
+
+## 4-2. 캐시 방지(버전 올리기)
+
+배포 후 앱에서 옛 화면이 보이면:
+
+1. `index.html` 의 `style.css` · `app.js` · `manifest.json` 주소 뒤 `?v=` 값을 올립니다.
+2. `sw.js` 의 `VERSION` 과 `CACHE_NAME`(예: `family-checklist-v9`)도 함께 올립니다.
+3. `android/.../MainActivity.java` 의 `FamilyChecklistApp/1.2.2` 와 `?v=` 도 같이 맞춥니다.
+
+서비스워커는 화면 이동을 네트워크 우선(`no-store`)으로 받고, 새 버전이 생기면
+`SKIP_WAITING` 으로 바로 교체합니다.
+
 ---
 
 ## 5. 쓰는 법
@@ -112,7 +138,8 @@ URL을 채워두면 설정 안내가 뜨지 않고 바로 동작합니다.
 | 👤 사용자 선택 | 처음 한 번 고르면 기억합니다. 상단 이름을 누르면 언제든 전환 |
 | ✅ 체크 | 동그라미를 누르면 완료. **누가 언제 완료했는지** 카드에 남습니다 |
 | ➕ 할 일 | 오른쪽 아래 버튼 → 제목·담당자·분류·마감일·메모 입력 |
-| ✏️ 수정 | 카드 오른쪽 연필 → 제목·담당자·분류·마감일 변경 |
+| ✏️ 수정 | 카드 오른쪽 연필 → 제목·담당자·분류·마감일·**세부내용(여러 줄 메모)** 변경 |
+| 📝 세부내용 | 카드를 누르면 세부내용이 부드럽게 펼쳐지고, 다시 누르면 접힙니다. `📝 세부내용` 배지가 붙은 항목만 펼쳐집니다 (체크·수정·삭제 버튼은 그대로 동작) |
 | 🗑 삭제 | 확인 후 삭제, 잠시 동안 **[되돌리기]** 가능 |
 | 필터 | 전체/미완료/완료 + 담당자(연아·연우·엄마·아빠·가족 모두) |
 | 🔄 새로고침 | 왼쪽 아래 동그란 버튼. 평소에는 15초마다 자동, 화면으로 돌아올 때도 자동 |
@@ -140,7 +167,10 @@ work/family-checklist/
 ├── tests/                     자체 점검 스크립트 (python3, 선택)
 │   ├── test_code_gs.py        Code.gs 를 가짜 시트로 돌려 44개 항목 확인
 │   └── test_app_js.py         app.js 를 가짜 화면으로 돌려 55개 항목 확인
-└── sheet-setup/               시트에 실제로 쓴 값·서식 기록
+├── sheet-setup/               시트에 실제로 쓴 값·서식 기록
+└── android/                   안드로이드 WebView 앱 (APK)
+    ├── build-apk.sh           Gradle 없이 aapt2 + d8 + apksigner 로 APK 만드는 스크립트
+    └── app/src/main/          AndroidManifest.xml · MainActivity.java · res/
 ```
 
 ### API 요약 (`Code.gs`)
