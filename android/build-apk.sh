@@ -23,13 +23,28 @@ OUT="$REPO/android/build"
 APK_OUT="${1:-/workspace/downloads/family_checklist.apk}"
 
 PKG=com.kimtaeyoun.familychecklist
-VERSION_CODE=1
-VERSION_NAME=1.2.2
+VERSION_CODE=4
+VERSION_NAME=1.2.3
 STORE_PASS="family-checklist-2026"
 SAVED_KS=/workspace/work/apk-build/family-checklist.keystore
 
 rm -rf "$OUT"
-mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/assets"
+mkdir -p "$OUT/classes" "$OUT/dex"
+
+# ── 웹앱 에셋을 APK 안에 내장 (오프라인/브라우저 없는 폰에서도 같은 화면이 열리도록) ──
+# repo root 의 최신 웹앱 파일을 android/app/src/main/assets/ 로 매 빌드마다 새로 복사한다.
+ASSETS="$SRC/assets"
+rm -rf "$ASSETS"
+mkdir -p "$ASSETS"
+for f in index.html style.css app.js sw.js manifest.json icon-192.png icon-512.png icon-maskable-512.png; do
+  if [ ! -f "$REPO/$f" ]; then
+    echo "내장할 웹앱 파일이 없습니다: $REPO/$f" >&2
+    exit 1
+  fi
+  cp -f "$REPO/$f" "$ASSETS/$f"
+done
+echo "== 0. 웹앱 에셋 내장 복사 → $ASSETS"
+ls -l "$ASSETS"
 
 echo "== 1. Java 컴파일"
 javac -nowarn -source 11 -target 11 -classpath "$PLAT" -d "$OUT/classes" \
@@ -47,7 +62,7 @@ echo "== 4. 리소스 링크 (aapt2 link)"
   -I "$PLAT" \
   --manifest "$SRC/AndroidManifest.xml" \
   -R "$OUT/res.zip" \
-  -A "$OUT/assets" \
+  -A "$ASSETS" \
   --java "$OUT/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \

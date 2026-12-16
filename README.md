@@ -113,8 +113,17 @@ URL을 채워두면 설정 안내가 뜨지 않고 바로 동작합니다.
   — 키를 잃으면 기존 설치 위에 덮어 설치할 수 없고 삭제 후 설치해야 합니다.
 - WebView 설정: JavaScript · DOM Storage(담당자·캐시) 사용, 마이크(`RECORD_AUDIO`) 권한과
   `onPermissionRequest` 처리(보이스 등록), 시작 시 `clearCache(true)` + 주소에 타임스탬프
-  (`?app=1&v=1.2.2&t=…`)를 붙여 **이전 화면이 남지 않게** 했습니다.
-- 외부 링크(구글 시트 등)는 기본 브라우저로 열립니다.
+  (`?app=1&v=1.2.3&t=…`)를 붙여 **이전 화면이 남지 않게** 했습니다.
+- **v1.2.3 — 브라우저 없는 아이 폰용 단독 앱**: `build-apk.sh` 가 웹앱 파일(`index.html`,
+  `style.css`, `app.js`, `sw.js`, `manifest.json`, 아이콘 3개)을 `android/app/src/main/assets/` 에
+  자동으로 복사해 APK 에 내장합니다. 사이트 주소 요청은 네트워크를 먼저 시도하고, 오프라인이거나
+  실패하면 내장 파일로 **같은 https 주소에** 응답하므로 인터넷 없이도 화면이 열리고 `localStorage`
+  (`fc_cache_v1`)에 저장된 마지막 목록을 볼 수 있습니다. 크롬·삼성 인터넷 같은 브라우저 앱이 없어도
+  안드로이드 기본 **Android System WebView** 로 동작합니다.
+- **외부 링크 차단**: 앱은 `https://kimtaeyoun0917.github.io/family-checklist/` 안에서만 이동합니다.
+  유튜브·구글 시트 등 외부 링크는 브라우저로 넘기지 않고 앱 안에서 막으며
+  `"외부 링크는 이 앱에서 열 수 없어요"` 토스트만 보여 줍니다. (구글 시트 동기화는 앱 내부 API
+  통신이라 그대로 동작합니다)
 
 ---
 
@@ -124,7 +133,8 @@ URL을 채워두면 설정 안내가 뜨지 않고 바로 동작합니다.
 
 1. `index.html` 의 `style.css` · `app.js` · `manifest.json` 주소 뒤 `?v=` 값을 올립니다.
 2. `sw.js` 의 `VERSION` 과 `CACHE_NAME`(예: `family-checklist-v9`)도 함께 올립니다.
-3. `android/.../MainActivity.java` 의 `FamilyChecklistApp/1.2.2` 와 `?v=` 도 같이 맞춥니다.
+3. `android/.../MainActivity.java` 의 `APP_VERSION`(`FamilyChecklistApp/1.2.3`, `?v=`)과
+   `android/build-apk.sh` · `AndroidManifest.xml` 의 버전도 같이 맞춥니다.
 
 서비스워커는 화면 이동을 네트워크 우선(`no-store`)으로 받고, 새 버전이 생기면
 `SKIP_WAITING` 으로 바로 교체합니다.
