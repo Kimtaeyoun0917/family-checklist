@@ -11,7 +11,7 @@
     // (화면의 [설정]에서 넣은 값이 있으면 그 값이 우선합니다.)
     SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbwm5gwJq7pQPB-aeoYQ1rxG4lnrNXrNYHI4wPFVZPaodDn9pfSXl9Kf4p_qXXF7l2EDzw/exec',
     SHEET_URL: 'https://docs.google.com/spreadsheets/d/1oq1wUVrb616dIJIhjsQgSLFK-z7c8kX_AvpFCual_UA/edit',
-    SYNC_MS: 15000,
+    RESUME_DEBOUNCE_MS: 300,   // 앱 복귀 신호(visibilitychange·focus·online)가 겹칠 때 한 번만 요청
     KEY_URL: 'fc_script_url_v1',
     KEY_PROFILE: 'fc_profile_v1',
     KEY_CACHE: 'fc_cache_v1',
@@ -1577,26 +1577,28 @@
       }
     });
 
-    // 자동 동기화
-    setInterval(function () {
-      if (document.visibilityState === 'visible' && hasUrl()) refresh({ silent: true, quiet: true });
-    }, CONFIG.SYNC_MS);
+    // 자동 동기화 — 앱을 열 때(첫 로드) · 화면으로 돌아올 때 · 새로고침 버튼을 누를 때만 갱신한다.
+    // 주기적 폴링(setInterval)은 배터리를 잡아먹어 없앴다.
+    // visibilitychange → focus → online 이 같은 순간에 겹쳐도 요청은 한 번만 나간다.
+    var resumeTimer = null;
+    function refreshOnReturn() {
+      if (!hasUrl()) return;
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(function () {
+        resumeTimer = null;
+        refresh({ silent: true, quiet: true });
+      }, CONFIG.RESUME_DEBOUNCE_MS);
+    }
 
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && hasUrl()) refresh({ silent: true, quiet: true });
+      if (!document.hidden) refreshOnReturn();
     });
-    window.addEventListener('focus', function () {
-      if (hasUrl()) refresh({ silent: true, quiet: true });
-    });
-    window.addEventListener('online', function () {
-      if (hasUrl()) refresh({ silent: true, quiet: true });
-    });
+    window.addEventListener('focus', refreshOnReturn);
+    window.addEventListener('online', refreshOnReturn);
     window.addEventListener('offline', function () {
       state.online = false;
       setSync('off', '오프라인 · ' + (state.lastSync ? '마지막 ' + timeAgo(state.lastSync) : '저장 안 됨'));
     });
-
-    // 화면이 다시 보일 때 더 자주? 전체 갱신은 위에서 처리
   }
 
   /* ── 시작 ──────────────────────────────────────────────── */
